@@ -12,14 +12,10 @@
       "command": "atlassian-mcp",
       "args": ["onprem"]
     },
-    "atlassian_cloud": {
+    "atlassian_rovo": {
       "type": "stdio",
       "command": "atlassian-mcp",
-      "args": ["cloud"]
-    },
-    "atlassian_rovo": {
-      "type": "http",
-      "url": "https://mcp.atlassian.com/v2/mcp"
+      "args": ["rovo"]
     },
     "gitlab_onprem": {
       "type": "stdio",

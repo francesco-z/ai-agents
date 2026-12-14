@@ -74,7 +74,7 @@ exists, deriving everything from the Claude files:
 
 | Piece | Result |
 | --- | --- |
-| MCP | `.deepagents/mcp.json`, a verbatim copy of `.claude/mcp.json` — merged into `~/.deepagents/.mcp.json` (Rovo logs in via OAuth on first 401) |
+| MCP | `.deepagents/mcp.json`, a verbatim copy of `.claude/mcp.json` — merged into `~/.deepagents/.mcp.json` (Rovo uses an API token from `~/.config/atlassian-mcp/rovo.env`) |
 | Skills | Nothing to install: dcode reads `~/.claude/skills` |
 | Guardrails | dcode has no allow/ask/deny files. `.deepagents/guardrails.json`, a verbatim copy of the `permissions` block in `.claude/settings.json`, is installed to `~/.deepagents/guardrails.json` and enforced by the `dcode-guardrails` hook (`PreToolUse` deny, `PermissionRequest` allow/deny; `ask` and unmatched calls still prompt you) |
 | Hooks | `block-push-to-main` reused as-is; the prompt-type `Stop`/`SubagentStop` goal hooks are not ported (dcode only has command hooks — use `/goal`) |

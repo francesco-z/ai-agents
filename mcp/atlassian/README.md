@@ -11,8 +11,8 @@ mcp/
 | Server | Reaches | Transport | Secrets from |
 | --- | --- | --- | --- |
 | `atlassian_dc` | Confluence/Jira **Server or Data Center**, incl. behind a VPN | stdio launcher | `~/.config/atlassian-mcp/onprem.env` |
-| `atlassian_cloud` | Atlassian **Cloud**, via the same self-hosted server | stdio launcher | `~/.config/atlassian-mcp/cloud.env` |
-| `atlassian_rovo` | Atlassian **Cloud**, via Atlassian's official Rovo MCP | HTTPS, OAuth 2.1 | Atlassian's own login |
+| `atlassian_cloud` *(opt-in, not installed by default)* | Atlassian **Cloud**, via the same self-hosted server | stdio launcher | `~/.config/atlassian-mcp/cloud.env` |
+| `atlassian_rovo` | Atlassian **Cloud**, via Atlassian's official Rovo MCP | `atlassian-mcp rovo` → `mcp-remote` → HTTPS, API token (Basic) | `~/.config/atlassian-mcp/rovo.env`: read-only token from the "Atlassian MCP" app; org admin must enable API-token auth |
 
 ## One config per client
 
@@ -61,12 +61,44 @@ anything.
 
 | Instance | Use | Why |
 | --- | --- | --- |
-| Cloud | `atlassian_rovo` | First-party, OAuth 2.1, respects your Atlassian permissions |
-| Cloud | or `atlassian_cloud` | Same tool names as your on-prem sites — one vocabulary everywhere |
+| Cloud | `atlassian_rovo` | First-party, one read-scoped API token for Jira + Confluence, respects your Atlassian permissions |
+| Cloud | or `atlassian_cloud` (opt-in) | Same tool names as your on-prem sites — one vocabulary everywhere |
 | Server / Data Center | `atlassian_dc` | **The only option.** Rovo is Cloud-only *and* remote: it runs in Atlassian's cloud and can never reach an instance behind your customer's VPN |
 
 Pick per customer. What stays constant is the config shape, not the backend —
 that part Atlassian does not offer.
+
+### `atlassian_cloud` vs `atlassian_rovo`
+
+By default only `atlassian_dc` and `atlassian_rovo` are installed. `atlassian_cloud`
+is not in the shipped client configs; see "Opting in to `atlassian_cloud`" below.
+
+| | `atlassian_cloud` | `atlassian_rovo` |
+| --- | --- | --- |
+| Who maintains it | Community project `sooperset/mcp-atlassian` | Atlassian's own hosted MCP server |
+| What runs locally | A podman container (`ghcr.io/sooperset/mcp-atlassian`, `--network host`, `cloud.env` passed in), or a Python process with `ATLASSIAN_MCP_RUNTIME=uvx` | No container: only `uvx mcp-proxy` (fallback `npx mcp-remote`), a stdio↔HTTPS bridge. The Jira/Confluence logic runs on Atlassian's side |
+| Talks to | Your site's REST APIs, from your machine | `mcp.atlassian.com`, which calls Atlassian's internal APIs |
+| Token | Jira and Confluence tokens. A *scoped* token is per app and only works on `api.atlassian.com/ex/{jira,confluence}/<cloudId>`, not the site URL; an unscoped token works on the site URL but is not read-only | One token from the "Atlassian MCP" app covers both products; an org admin must enable API-token auth |
+| Read-only enforced by | Token scopes, the `ENABLED_TOOLS` allow-list and `READ_ONLY_MODE=true` (launcher) | Token scopes and the client permission rules only |
+| Site binding | Fixed by `JIRA_URL` / `CONFLUENCE_URL`; `*_PROJECTS_FILTER` / `*_SPACES_FILTER` narrow it | None: the model passes `cloudId` per call (`atlassian-mcp cloudid <url>` prints it) |
+| Tool names | Same as `atlassian_dc` (`jira_get_issue`, `confluence_search`, …) | Rovo's own (`getJiraIssue`, `searchConfluenceUsingCql`, …) |
+| Versions | You pin them (`MCP_ATLASSIAN_VERSION`); `latest` can change tool names | Atlassian updates it; names changed between v1 and v2 |
+| Support | Community issues; you handle upgrades | Atlassian, plus admin controls, audit and IP allowlist |
+| VPN / SOCKS | Works (`ATLASSIAN_SOCKS_PROXY`) | Cloud only |
+
+### Opting in to `atlassian_cloud`
+
+Create `~/.config/atlassian-mcp/cloud.env` from `profiles/cloud.env.example`, then
+add the server to the client configs you use (they are not shipped with it):
+
+```json
+"atlassian_cloud": { "type": "stdio", "command": "atlassian-mcp", "args": ["cloud"] }
+```
+
+For Claude Code / dcode that goes in `.claude/mcp.json` and `.deepagents/mcp.json`
+(keep them identical); for Gemini and Codex, the same `command`/`args` in
+`.gemini/config/mcp_config.json` and `.codex/config.toml`. Re-run `make install`.
+The permission rules for `mcp__atlassian_cloud__*` are already in place.
 
 ## How the on-prem connection actually works
 
@@ -79,7 +111,7 @@ ON-PREM (DC)   client ──stdio (JSON-RPC)──► atlassian-mcp (local proce
                                                │ Authorization: Bearer <PAT>
                                                └─ socks5h://localhost:9999 ─► https://jira.internal/rest/api/2/…
 
-CLOUD (Rovo)   client ──HTTPS streamable-HTTP + OAuth 2.1──► mcp.atlassian.com/v2/mcp ──► Atlassian internal APIs
+CLOUD (Rovo)   client ──stdio──► atlassian-mcp rovo ──mcp-remote, HTTPS + API token──► mcp.atlassian.com/v2/mcp ──► Atlassian internal APIs
 ```
 
 The two differ at every layer — transport (stdio subprocess vs remote HTTP), auth

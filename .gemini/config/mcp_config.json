@@ -9,14 +9,9 @@
       "args": ["onprem"],
       "trust": false
     },
-    "atlassian_cloud": {
-      "command": "atlassian-mcp",
-      "args": ["cloud"],
-      "trust": false
-    },
     "atlassian_rovo": {
-      "command": "npx",
-      "args": ["-y", "mcp-remote", "https://mcp.atlassian.com/v2/mcp"],
+      "command": "atlassian-mcp",
+      "args": ["rovo"],
       "trust": false,
       "excludeTools": [
         "createJiraIssue", "editJiraIssue", "deleteJiraIssue", "transitionJiraIssue",

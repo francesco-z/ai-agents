@@ -9,6 +9,20 @@
 # server's own tool filter — so it does not depend on the model behaving.
 set -euo pipefail
 
+# Atlassian Cloud publishes the site's cloudId unauthenticated at /_edge/tenant_info.
+cloud_id() {
+  local base id
+  base="$(printf '%s' "$1" | sed -E 's#^(https?://[^/]+).*#\1#')"
+  id="$(curl -fsS "$base/_edge/tenant_info" | sed -n 's/.*"cloudId" *: *"\([^"]*\)".*/\1/p')"
+  [ -n "$id" ] || { echo "could not resolve cloudId for $base" >&2; return 1; }
+  printf '%s\n' "$id"
+}
+
+if [ "${1:-}" = cloudid ]; then
+  [ -n "${2:-}" ] || { echo "usage: $(basename "$0") cloudid <site-url>" >&2; exit 2; }
+  cloud_id "$2"; exit
+fi
+
 PROFILE="${1:-${ATLASSIAN_MCP_PROFILE:-}}"
 [ -n "$PROFILE" ] || { echo "usage: $(basename "$0") <profile>" >&2; exit 2; }
 
@@ -21,6 +35,23 @@ done
 [ -n "$ENV_FILE" ] || { echo "no profile '$PROFILE' in $PROFILE_DIR or $SELF_DIR/profiles" >&2; exit 2; }
 
 set -a; . "$ENV_FILE"; set +a
+
+# ---- Rovo profile: bridge to Atlassian's hosted MCP with an API token ---------
+# Read-only comes from the token's scopes (layer 1) and the client permission
+# rules; ENABLED_TOOLS / READ_ONLY_MODE below only apply to the self-hosted server.
+if [ -n "${ATLASSIAN_MCP_TOKEN:-}" ]; then
+  : "${ATLASSIAN_MCP_EMAIL:?$ENV_FILE sets ATLASSIAN_MCP_TOKEN but not ATLASSIAN_MCP_EMAIL}"
+  ROVO_AUTH_HEADER="Basic $(printf '%s:%s' "$ATLASSIAN_MCP_EMAIL" "$ATLASSIAN_MCP_TOKEN" | base64 | tr -d '\n')"
+  ROVO_URL="${ATLASSIAN_MCP_URL:-https://mcp.atlassian.com/v2/mcp}"
+  # Rovo tokens are not bound to a site: the model must pass cloudId per call.
+  [ -z "${ATLASSIAN_MCP_SITE:-}" ] || echo "atlassian_rovo: $ATLASSIAN_MCP_SITE cloudId=$(cloud_id "$ATLASSIAN_MCP_SITE" || true)" >&2
+  if command -v uvx >/dev/null 2>&1; then
+    exec uvx mcp-proxy --transport streamablehttp --headers Authorization "$ROVO_AUTH_HEADER" "$ROVO_URL"
+  fi
+  # mcp-remote expands ${ROVO_AUTH_HEADER} itself, so the token stays out of argv.
+  export ROVO_AUTH_HEADER
+  exec npx -y mcp-remote "$ROVO_URL" --header 'Authorization:${ROVO_AUTH_HEADER}'
+fi
 
 # ---- Boundary 1: only read tools are exposed to the model at all -------------
 # Tool names are identical on Cloud and Server/DC, so one list covers both.

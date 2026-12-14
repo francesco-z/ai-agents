@@ -311,6 +311,11 @@ Two things to finish setup:
 
        export GITHUB_MCP_TOKEN="$(gh auth token)"
 
+   atlassian_rovo needs no env var: put your email and a read-only API token
+   (the "Atlassian MCP" app) in ~/.config/atlassian-mcp/rovo.env — read at
+   spawn time, and make install registers it once the file exists (see
+   mcp/atlassian/profiles/rovo.env.example).
+
 2) Agent teams are experimental and opt-in. They are now enabled globally via
    CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1 in ~/.claude/settings.json. If you
    prefer an env var instead, add to your shell profile:
