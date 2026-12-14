@@ -67,6 +67,21 @@ Then finish two steps:
 
 Restart Claude Code, then verify: `/agents`, `/skills`, and type `/` to see the workflows.
 
+### Deep Agents Code (dcode)
+
+`make install` also configures dcode when `~/.deepagents` (or `$DEEPAGENTS_HOME`)
+exists, deriving everything from the Claude files:
+
+| Piece | Result |
+| --- | --- |
+| MCP | `.deepagents/mcp.json`, a verbatim copy of `.claude/mcp.json` — merged into `~/.deepagents/.mcp.json` (Rovo logs in via OAuth on first 401) |
+| Skills | Nothing to install: dcode reads `~/.claude/skills` |
+| Guardrails | dcode has no allow/ask/deny files. `.deepagents/guardrails.json`, a verbatim copy of the `permissions` block in `.claude/settings.json`, is installed to `~/.deepagents/guardrails.json` and enforced by the `dcode-guardrails` hook (`PreToolUse` deny, `PermissionRequest` allow/deny; `ask` and unmatched calls still prompt you) |
+| Hooks | `block-push-to-main` reused as-is; the prompt-type `Stop`/`SubagentStop` goal hooks are not ported (dcode only has command hooks — use `/goal`) |
+| Agents | Subagents in `~/.deepagents/agent/agents` (name + description only; `tools`/`disallowedTools`/`model` are ignored by dcode, so read-only agents get a prompt line, not enforcement); `orchestrator` becomes the `orchestrator` agent profile |
+| Workflows | Installed as skills that run the script via `js_eval` + `task()` (`.deepagents/workflow-prelude.js` shims `agent`/`parallel`/`pipeline`; `isolation: 'worktree'` becomes a prompt instruction) |
+| `AGENTS.md` | A managed block in `~/.deepagents/agent/AGENTS.md`; the rest of that file (dcode's memory) is kept |
+
 ## Quick start
 
 ```text

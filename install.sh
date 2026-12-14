@@ -175,6 +175,106 @@ if [ -d "$HOME/.codex" ]; then
   echo "    installed ~/.codex/config.toml, hooks.json and rules/ai-agents.rules"
 fi
 
+# ---- Deep Agents Code (dcode) -------------------------------------------------
+# Skills need no install: dcode reads ~/.claude/skills directly. The rest is
+# checked in under .deepagents/ (mcp.json and guardrails.json are verbatim copies
+# of .claude/mcp.json and the permissions block of .claude/settings.json; keep them
+# in step by hand like the other clients):
+#   MCP         .deepagents/mcp.json -> merged into $DD/.mcp.json
+#   guardrails  .deepagents/guardrails.json -> $DD/guardrails.json, enforced by the
+#               dcode-guardrails hook (dcode has no allow/ask/deny files)
+#   agents      .claude/agents/**.md -> subagents (name+description only; dcode
+#               has no tool restrictions, so read-only agents get a prompt line)
+#   workflows   .claude/workflows/*.js -> skills that run them through js_eval
+DD="${DEEPAGENTS_HOME:-$HOME/.deepagents}"
+
+# AGENTS.md is the agent's memory file in dcode, so conventions go in a managed
+# block and everything else in the file is left alone.
+put_block() { # put_block <memory-file> <source-file>
+  local tmp; tmp="$(mktemp)"
+  touch "$1"
+  awk -v m="$MARKER" 'index($0, "BEGIN " m) { skip = 1 } !skip { print } index($0, "END " m) { skip = 0 }' "$1" > "$tmp"
+  { cat "$tmp"; echo "<!-- BEGIN $MARKER -->"; cat "$2"; echo "<!-- END $MARKER -->"; } > "$1"
+  rm -f "$tmp"
+}
+DD_AGENT="$DD/${DCODE_AGENT_NAME:-agent}"
+if [ -d "$DD" ] || command -v dcode >/dev/null 2>&1; then
+  mkdir -p "$DD_AGENT/skills" "$DD_AGENT/agents" "$DD/orchestrator"
+
+  [ -s "$DD/.mcp.json" ] || echo '{}' > "$DD/.mcp.json"
+  TMP="$(mktemp)"
+  jq --arg skip " $SKIP " --slurpfile add "$REPO_DIR/.deepagents/mcp.json" '
+    .mcpServers = ((.mcpServers // {}) + (
+      $add[0].mcpServers
+      | with_entries(.key as $k | select($skip | contains(" " + $k + " ") | not))))' "$DD/.mcp.json" > "$TMP"
+  mv "$TMP" "$DD/.mcp.json"
+  echo "    merged $DD/.mcp.json"
+
+  cp "$REPO_DIR/.deepagents/guardrails.json" "$DD/guardrails.json"
+  cp "$REPO_DIR/.deepagents/hooks/dcode-guardrails.py" "$HOME/.local/bin/dcode-guardrails"
+  chmod +x "$HOME/.local/bin/dcode-guardrails"
+  [ -s "$DD/hooks.json" ] || echo '{}' > "$DD/hooks.json"
+  TMP="$(mktemp)"
+  jq --slurpfile add "$REPO_DIR/.deepagents/hooks.json" '
+    .hooks = (.hooks // {})
+    | reduce ($add[0].hooks | keys[]) as $e (.;
+        .hooks[$e] = (((.hooks[$e] // [])
+          | map(select(any((.hooks // [])[]; .command | test("block-push-to-main|dcode-guardrails")) | not)))
+          + $add[0].hooks[$e]))' "$DD/hooks.json" > "$TMP"
+  mv "$TMP" "$DD/hooks.json"
+  echo "    wrote $DD/guardrails.json, merged $DD/hooks.json (push guard + guardrails)"
+
+  # Subagents: dcode reads only name, description and model, and gives every
+  # subagent all tools; the orchestrator becomes its own agent profile instead.
+  for f in $(find "$SRC/agents" -name '*.md'); do
+    n="$(basename "$f" .md)"
+    [ "$n" = orchestrator ] && continue
+    mkdir -p "$DD_AGENT/agents/$n"
+    awk -v ro="$(grep -q '^disallowedTools:.*Write' "$f" && echo 1)" '
+      NR == 1 { fm = 1; print; next }
+      fm && /^---$/ { fm = 0; print; if (ro) print "\nRead-only: never call write_file, edit_file or delete.\n"; next }
+      fm { if ($0 ~ /^(name|description):/) print; next }
+      { print }' "$f" > "$DD_AGENT/agents/$n/AGENTS.md"
+  done
+  put_block "$DD/orchestrator/AGENTS.md" <(awk 'NR == 1 { fm = 1; next } fm && /^---$/ { fm = 0; next } !fm' "$SRC/agents/orchestrator.md")
+  echo "    installed subagents into $DD_AGENT/agents and the orchestrator profile ($DD/orchestrator)"
+
+  for wf in "$SRC"/workflows/*.js; do
+    n="$(basename "$wf" .js)"
+    mkdir -p "$DD_AGENT/skills/$n"
+    desc="$(sed -n "s/^  description: '\(.*\)',$/\1/p" "$wf" | head -1 | sed 's/"/\\"/g')"
+    {
+      cat "$REPO_DIR/.deepagents/workflow-prelude.js"
+      echo "var args = null // REPLACE with the input described in the comments below"
+      echo "await (async () => {"
+      sed 's/^export const meta/const meta/' "$wf"
+      echo "})()"
+    } > "$DD_AGENT/skills/$n/workflow.js"
+    cat > "$DD_AGENT/skills/$n/SKILL.md" <<EOF
+---
+name: $n
+description: "$desc"
+---
+
+# $n
+
+Orchestration script ported from Claude Code. To run it:
+
+1. Read \`workflow.js\` from this skill's directory and replace the \`var args = null\`
+   line with the input (the \`args\` shapes are documented in the script's comments).
+2. Pass the whole file to ONE \`js_eval\` call. It fans out to the installed subagents
+   through \`task()\`; report the object it returns.
+
+Draft PRs only, never merge, never touch real environments — the push guard and
+guardrails hooks enforce this for every subagent.
+EOF
+  done
+  echo "    installed workflow skills into $DD_AGENT/skills"
+
+  put_block "$DD_AGENT/AGENTS.md" "$STYLE_SRC"
+  echo "    updated managed block in $DD_AGENT/AGENTS.md"
+fi
+
 # ---- Permission rules --------------------------------------------------------
 # Each client's rules are a checked-in file in its own format, kept in step by
 # hand: .claude/settings.json (merged above), .codex/permissions.toml and

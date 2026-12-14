@@ -23,6 +23,12 @@ uninstall:
 	XDEST="$${CODEX_HOME:-$$HOME/.codex}"; \
 	for f in $$DEST/CLAUDE.md $$GDEST/GEMINI.md $$GDEST/AGENTS.md $$XDEST/AGENTS.md; do \
 	  grep -q 'managed-by: francesco-z/ai-agents' $$f 2>/dev/null && rm -f $$f && echo "  removed $$f" || true; done; \
+	DD="$${DEEPAGENTS_HOME:-$$HOME/.deepagents}"; DA="$$DD/$${DCODE_AGENT_NAME:-agent}"; \
+	rm -f $$HOME/.local/bin/dcode-guardrails $$DD/guardrails.json; \
+	for a in $$(find .claude/agents -name '*.md' ! -name orchestrator.md | sed 's,.*/,,;s,\.md$$,,'); do rm -rf $$DA/agents/$$a; done; \
+	rm -rf $$DD/orchestrator $$DA/skills/multi-repo-feature $$DA/skills/troubleshoot-fanout; \
+	[ -f $$DA/AGENTS.md ] && sed -i '/BEGIN managed-by: francesco-z\/ai-agents/,/END managed-by: francesco-z\/ai-agents/d' $$DA/AGENTS.md; \
+	[ -f $$DD/hooks.json ] && jq '.hooks |= map_values(map(select(any((.hooks // [])[]; .command | test("block-push-to-main|dcode-guardrails")) | not)))' $$DD/hooks.json > $$DD/hooks.json.tmp && mv $$DD/hooks.json.tmp $$DD/hooks.json; \
 	echo "Removed installed components from $$DEST (settings.json left untouched)."
 
 list:
